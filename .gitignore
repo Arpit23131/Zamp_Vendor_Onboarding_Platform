@@ -15,8 +15,8 @@ env/
 *.sqlite
 *.sqlite3
 backend/vendoraboard.db
-backend/storage/
-storage/
+/backend/storage/
+/storage/
 
 # Node
 node_modules/

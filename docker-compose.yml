@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: vendoraboard
+      POSTGRES_USER: vendoraboard
+      POSTGRES_PASSWORD: vendoraboard
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vendoraboard -d vendoraboard"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      DATABASE_URL: postgresql://vendoraboard:vendoraboard@db:5432/vendoraboard
+      SECRET_KEY: compose-secret-change-me
+      JWT_SECRET: compose-jwt-change-me
+      FRONTEND_URL: http://localhost:3000
+      BACKEND_URL: http://localhost:8000
+      CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      EMAIL_PROVIDER: dev
+      PROCESS_INLINE: "true"
+      SEED_DEMO_DATA: "true"
+      BOOTSTRAP_ADMIN_EMAIL: admin@vendoraboard.com
+      BOOTSTRAP_ADMIN_PASSWORD: Admin@12345
+      OCR_ENABLED: "true"
+      TESSERACT_CMD: /usr/bin/tesseract
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+
+  frontend:
+    build:
+      context: ./frontend
+    depends_on:
+      - backend
+    ports:
+      - "3000:80"
+
+volumes:
+  pgdata:

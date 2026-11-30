@@ -1,0 +1,55 @@
+# Render blueprint for VendorAboard.
+# Deploy with: render blueprint launch  (or create the services manually and
+# copy the environment variables below).
+databases:
+  - name: vendoraboard-db
+    databaseName: vendoraboard
+    user: vendoraboard
+    plan: free
+
+services:
+  - type: web
+    name: vendoraboard-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "false"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: vendoraboard-db
+          property: connectionString
+      - key: SECRET_KEY
+        generateValue: true
+      - key: JWT_SECRET
+        generateValue: true
+      - key: FRONTEND_URL
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: dev
+      - key: EMAIL_FROM
+        value: VendorAboard <no-reply@vendoraboard.com>
+      - key: SUPPORT_EMAIL
+        value: support@vendoraboard.com
+      - key: PROCESS_INLINE
+        value: "true"
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: OCR_ENABLED
+        value: "true"
+      - key: TESSERACT_CMD
+        value: /usr/bin/tesseract
+      - key: BOOTSTRAP_ADMIN_EMAIL
+        sync: false
+      - key: BOOTSTRAP_ADMIN_PASSWORD
+        sync: false

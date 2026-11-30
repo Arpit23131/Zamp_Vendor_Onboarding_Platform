@@ -1,0 +1,17 @@
+from app.models.entities import (  # noqa: F401
+    AppSetting,
+    ApplicationAccessToken,
+    AuditLog,
+    DecisionRecord,
+    Document,
+    EmailNotification,
+    ExtractedField,
+    InformationRequest,
+    NotificationTemplate,
+    ReviewComment,
+    Submission,
+    User,
+    Validation,
+    ValidationRule,
+    Vendor,
+)

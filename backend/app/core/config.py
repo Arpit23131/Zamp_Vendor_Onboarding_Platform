@@ -24,9 +24,15 @@ class Settings:
         self.database_url = os.getenv(
             "DATABASE_URL", f"sqlite:///{(BASE_DIR / 'vendoraboard.db').as_posix()}"
         )
-        # Render provides postgres:// which SQLAlchemy 2 needs as postgresql://
+        # Render provides postgres:// which SQLAlchemy 2 needs as postgresql://.
+        # The app installs psycopg (v3), so select its SQLAlchemy dialect
+        # explicitly instead of letting SQLAlchemy default to psycopg2.
         if self.database_url.startswith("postgres://"):
             self.database_url = self.database_url.replace("postgres://", "postgresql://", 1)
+        if self.database_url.startswith("postgresql://"):
+            self.database_url = self.database_url.replace(
+                "postgresql://", "postgresql+psycopg://", 1
+            )
 
         # Security -------------------------------------------------------
         self.secret_key = os.getenv("SECRET_KEY", "dev-secret-key-change-me")

@@ -13,6 +13,20 @@ VendorAboard is a working full-stack platform — not a dashboard mockup. Vendor
 
 ---
 
+## Live deployment
+
+| | |
+| --- | --- |
+| **Application** | <https://vendoraboard.vercel.app> |
+| **API** | <https://vendoraboard-api.onrender.com> |
+| **API docs** | <https://vendoraboard-api.onrender.com/docs> |
+| **Health** | <https://vendoraboard-api.onrender.com/api/health> |
+| **Admin sign-in** | `admin@vendoraboard.com` / `VendorAboard@2026!` |
+
+The live instance runs on Render's free tier: the Postgres database is provisioned for 30 days (expires **2026-12-30**) and the web service sleeps after inactivity, so the first request may take 30–60 seconds. Uploaded files live on Render's ephemeral disk; the six synthetic demo documents are regenerated on startup with `SEED_DEMO_DATA=true`. Live email uses `EMAIL_PROVIDER=dev` — messages are rendered and stored in notification history but not delivered; set a Resend key or SMTP credentials to send real mail.
+
+---
+
 ## 1. What actually works
 
 | Area | Implemented behaviour |
@@ -144,13 +158,13 @@ npm run dev
 
 Open <http://127.0.0.1:5173>. During development, leaving `VITE_API_URL` empty uses the Vite proxy to `http://127.0.0.1:8000`.
 
-### Default credentials
+### Default local credentials
 
 | Role | Email | Password |
 | --- | --- | --- |
 | Admin | `admin@vendoraboard.com` | `Admin@12345` |
 
-Change these with `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` before any public deployment. Additional reviewers can be created in **Settings → User management**.
+The live deployment uses a different bootstrap password (see the live deployment table above). Change these with `BOOTSTRAP_ADMIN_EMAIL` / `BOOTSTRAP_ADMIN_PASSWORD` before any public deployment. Additional reviewers can be created in **Settings → User management**.
 
 ---
 

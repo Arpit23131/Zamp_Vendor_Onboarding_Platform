@@ -77,23 +77,31 @@ def _label_value(lines: list[str], labels: list[str]) -> tuple[str | None, int]:
                 value = _clean_value(match.group(1))
                 if value:
                     return value, index
-            # Bare label -> next line
-            if re.fullmatch(r"[A-Za-z' .()/&]+[:\-]?", line.strip(), re.IGNORECASE):
+            # Strip the label plus any trailing qualifier ("Trade Name, if any").
+            remainder = re.sub(re.escape(label), "", line, count=1, flags=re.IGNORECASE)
+            remainder = remainder.strip(" :-,;.")
+            remainder = re.sub(
+                r"^(?:if any|if applicable|optional)\b[ :,.\-]*", "", remainder, flags=re.IGNORECASE
+            ).strip(" :-,;.")
+
+            # Line is *only* the label (e.g. "Legal Name") -> value sits on the next line.
+            # Requiring the whole line means "HDFC BANK" is not read as a bare "Bank" label.
+            if not remainder:
                 if index + 1 < len(lines):
                     value = _clean_value(lines[index + 1])
                     if value:
                         return value, index + 1
-            else:
-                # Value may follow label on same line without a separator
-                remainder = re.sub(re.escape(label), "", line, flags=re.IGNORECASE).strip(" :-")
-                value = _clean_value(remainder)
-                if value and len(value) > 2:
-                    return value, index
+                continue
+
+            # Value follows the label on the same line without a separator.
+            value = _clean_value(remainder)
+            if value and len(value) > 2:
+                return value, index
     return None, -1
 
 
 def _clean_value(value: str) -> str | None:
-    value = value.strip().strip(":|")
+    value = value.strip().strip(" :|,;-.")
     value = re.sub(r"\s{2,}", " ", value)
     if not value or len(value) < 2:
         return None
@@ -201,7 +209,16 @@ def _gst_fields(text: str, method: str, ocr_conf: float) -> dict[str, ExtractedV
 def _bank_fields(text: str, method: str, ocr_conf: float) -> dict[str, ExtractedValue]:
     fields: dict[str, ExtractedValue] = {}
     lines = _lines(text)
-    holder, _ = _label_value(lines, ["Account Holder Name", "Account Name", "Beneficiary Name", "Name"])
+    holder, _ = _label_value(
+        lines,
+        [
+            "Account Holder Name",
+            "Account Holder",
+            "Account Name",
+            "Beneficiary Name",
+            "Name",
+        ],
+    )
     if holder:
         fields["account_holder_name"] = ExtractedValue(
             holder, _confidence(0.88, ocr_conf, method), method

@@ -23,7 +23,12 @@ VendorAboard is a working full-stack platform — not a dashboard mockup. Vendor
 | **Health** | <https://vendoraboard-api.onrender.com/api/health> |
 | **Admin sign-in** | `admin@vendoraboard.com` / `VendorAboard@2026!` |
 
-The live instance runs on Render's free tier: the Postgres database is provisioned for 30 days (expires **2026-12-30**) and the web service sleeps after inactivity, so the first request may take 30–60 seconds. Uploaded files live on Render's ephemeral disk; the six synthetic demo documents are regenerated on startup with `SEED_DEMO_DATA=true`. Live email uses `EMAIL_PROVIDER=dev` — messages are rendered and stored in notification history but not delivered; set a Resend key or SMTP credentials to send real mail.
+The live instance runs on Render's free tier: the Postgres database is provisioned for 30 days (expires **2026-12-30**) and the web service sleeps after inactivity, so the first request may take 30–60 seconds. Uploaded files live on Render's ephemeral disk; the six synthetic demo documents are regenerated on startup with `SEED_DEMO_DATA=true`. Live email is **real**: the service runs `EMAIL_PROVIDER=resend` and delivers through the Resend API (message IDs and `delivered` events are visible in Resend's dashboard). Because the account has no verified sending domain yet, `EMAIL_FROM` is Resend's sandbox sender `onboarding@resend.dev`, which can only deliver to the address on the Resend account. To mail arbitrary vendors:
+
+1. Add your domain at <https://resend.com/domains> and publish the DKIM/SPF records.
+2. Set `EMAIL_FROM` to `VendorAboard <no-reply@yourdomain.com>` in the Render environment and redeploy.
+
+The six public demo vendors use reserved `.example` addresses that can never receive mail, so their notifications stay in notification history. Register a vendor with a real address to see live delivery. Switching to `EMAIL_PROVIDER=smtp` (with `SMTP_*` variables) or back to `dev` requires only an env change and a redeploy; failed sends are recorded with the provider error and can be replayed from **Notifications → Retry failed**.
 
 ---
 

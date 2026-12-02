@@ -41,7 +41,9 @@ const schema = z.object({
   designation: z.string().min(2, 'Designation is required'),
   email: z.string().email('Enter a valid email'),
   phone: z.string().min(7, 'Enter a valid phone number'),
-  pan_number: z.string().regex(PAN_RE, 'PAN must look like ABCDE1234F'),
+  pan_number: z
+    .string()
+    .regex(PAN_RE, 'PAN must be 10 characters: 5 letters, 4 digits, 1 letter (e.g. ABCDE1234F)'),
   gst_registered: z.boolean(),
   gstin: z.string().optional(),
   gst_declaration: z.string().optional(),
@@ -100,6 +102,7 @@ export default function Register() {
     handleSubmit,
     trigger,
     watch,
+    setValue,
     formState: { errors },
   } = useForm({
     resolver: zodResolver(schema),
@@ -141,10 +144,6 @@ export default function Register() {
     const fields = STEPS[step].fields
     const valid = fields.length ? await trigger(fields) : true
     if (!valid) return
-    if (step === 3 && !gstRegistered) {
-      const gstValid = await trigger(['gst_declaration', 'gstin'])
-      if (!gstValid) return
-    }
     setStep((current) => Math.min(current + 1, STEPS.length - 1))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
@@ -342,10 +341,12 @@ export default function Register() {
         {step === 2 && (
           <div className="space-y-5">
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="PAN number" error={errors.pan_number?.message} required hint="Format: ABCDE1234F">
+              <Field label="PAN number" error={errors.pan_number?.message} required hint="10 characters, e.g. ABCDE1234F">
                 <input
                   className={`input uppercase ${errors.pan_number ? 'input-error' : ''}`}
-                  {...register('pan_number')}
+                  {...register('pan_number', {
+                    setValueAs: (value) => (value || '').toUpperCase().replace(/\s+/g, ''),
+                  })}
                   placeholder="ABCDE1234F"
                   maxLength={10}
                 />
@@ -353,7 +354,9 @@ export default function Register() {
               <Field label="GSTIN" error={errors.gstin?.message} required={gstRegistered} hint="15 characters, e.g. 07ABCDE1234F1Z5">
                 <input
                   className={`input uppercase ${errors.gstin ? 'input-error' : ''}`}
-                  {...register('gstin')}
+                  {...register('gstin', {
+                    setValueAs: (value) => (value || '').toUpperCase().replace(/\s+/g, ''),
+                  })}
                   placeholder="07ABCDE1234F1Z5"
                   maxLength={15}
                   disabled={!gstRegistered}
@@ -362,7 +365,18 @@ export default function Register() {
             </div>
 
             <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 rounded border-slate-300" {...register('gst_registered')} />
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300"
+                checked={!gstRegistered}
+                onChange={(event) => {
+                  const notRegistered = event.target.checked
+                  setValue('gst_registered', !notRegistered, { shouldValidate: true })
+                  if (notRegistered) {
+                    setValue('gstin', '', { shouldValidate: false })
+                  }
+                }}
+              />
               <span className="text-sm text-slate-700">
                 <span className="font-medium">This vendor is not registered for GST</span>
                 <span className="mt-0.5 block text-xs text-slate-500">
@@ -393,10 +407,23 @@ export default function Register() {
               <input className={`input ${errors.bank_name ? 'input-error' : ''}`} {...register('bank_name')} placeholder="HDFC Bank" />
             </Field>
             <Field label="Bank account number" error={errors.bank_account_number?.message} required>
-              <input className={`input ${errors.bank_account_number ? 'input-error' : ''}`} {...register('bank_account_number')} placeholder="123450987654" />
+              <input
+                className={`input ${errors.bank_account_number ? 'input-error' : ''}`}
+                {...register('bank_account_number', {
+                  setValueAs: (value) => (value || '').replace(/[\s-]/g, ''),
+                })}
+                placeholder="123450987654"
+              />
             </Field>
             <Field label="IFSC code" error={errors.ifsc_code?.message} required hint="Format: HDFC0001234">
-              <input className={`input uppercase ${errors.ifsc_code ? 'input-error' : ''}`} {...register('ifsc_code')} placeholder="HDFC0001234" maxLength={11} />
+              <input
+                className={`input uppercase ${errors.ifsc_code ? 'input-error' : ''}`}
+                {...register('ifsc_code', {
+                  setValueAs: (value) => (value || '').toUpperCase().replace(/\s+/g, ''),
+                })}
+                placeholder="HDFC0001234"
+                maxLength={11}
+              />
             </Field>
             <Field label="Account type" error={errors.account_type?.message} required>
               <select className="input" {...register('account_type')}>

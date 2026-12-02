@@ -395,14 +395,19 @@ def get_decision(
     ).scalars().all()
     if not records:
         raise HTTPException(status_code=404, detail="No decision recorded yet")
+
+    def decider_name(decided_by: str | None) -> str | None:
+        if not decided_by:
+            return None
+        decider = db.get(User, decided_by)
+        return decider.name if decider else None
+
     return {
         "current": decision_public(
-            records[0], db.get(User, records[0].decided_by).name if records[0].decided_by else None
+            records[0], decided_by_name=decider_name(records[0].decided_by)
         ),
         "history": [
-            decision_public(
-                r, db.get(User, r.decided_by).name if r.decided_by else None
-            )
+            decision_public(r, decided_by_name=decider_name(r.decided_by))
             for r in records
         ],
     }

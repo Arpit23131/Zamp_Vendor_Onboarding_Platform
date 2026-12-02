@@ -74,6 +74,14 @@ def test_happy_path_approved(client, admin_headers):
     assert body["current_decision"]["new_status"] == C.APPROVED
     assert any(v["rule_name"] == "FORMAT_PAN" and v["result"] == "PASS" for v in body["validations"])
 
+    # Decision history endpoint must serialize automated (undecided) decisions too.
+    decision = client.get(
+        f"/api/submissions/{application['submission_id']}/decision", headers=admin_headers
+    )
+    assert decision.status_code == 200, decision.text
+    assert decision.json()["current"]["new_status"] == C.APPROVED
+    assert decision.json()["current"]["decided_by_name"] is None
+
     # Sensitive identifiers must be masked in list views
     listing = client.get("/api/submissions", headers=admin_headers)
     assert listing.status_code == 200

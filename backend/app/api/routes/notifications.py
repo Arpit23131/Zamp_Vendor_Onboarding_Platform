@@ -142,6 +142,7 @@ def list_templates(db: Session = Depends(get_db), user: User = Depends(require_r
             "email_from": settings.email_from,
             "support_email": settings.support_email,
             "resend_configured": bool(settings.resend_api_key),
+            "brevo_configured": bool(settings.brevo_api_key),
             "smtp_configured": bool(settings.smtp_host),
         },
     }

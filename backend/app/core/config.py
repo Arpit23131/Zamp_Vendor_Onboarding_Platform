@@ -86,6 +86,7 @@ class Settings:
         self.email_from = os.getenv("EMAIL_FROM", "VendorAboard <no-reply@vendoraboard.com>")
         self.support_email = os.getenv("SUPPORT_EMAIL", "support@vendoraboard.com")
         self.resend_api_key = os.getenv("RESEND_API_KEY", "")
+        self.brevo_api_key = os.getenv("BREVO_API_KEY", "")
         self.smtp_host = os.getenv("SMTP_HOST", "")
         self.smtp_port = int(os.getenv("SMTP_PORT", "587"))
         self.smtp_username = os.getenv("SMTP_USERNAME", "")

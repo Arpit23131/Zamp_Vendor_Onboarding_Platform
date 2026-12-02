@@ -70,6 +70,7 @@ def notification_settings(db: Session = Depends(get_db), user: User = Depends(re
         "support_email": stored.get("support_email", settings.support_email),
         "frontend_url": stored.get("frontend_url", settings.frontend_url),
         "resend_configured": bool(settings.resend_api_key),
+        "brevo_configured": bool(settings.brevo_api_key),
         "smtp_configured": bool(settings.smtp_host),
         "dev_mode": settings.email_provider == "dev",
         "templates": [

@@ -3,6 +3,7 @@
 Providers:
   dev    -> emails are rendered and captured locally (storage/outbox) - safe default
   resend -> Resend HTTP API
+  brevo  -> Brevo (Sendinblue) HTTP API
   smtp   -> any SMTP server
 
 Failures never raise into the caller: they are recorded on the notification row and
@@ -12,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import smtplib
 import uuid
 from datetime import datetime, timezone
@@ -122,10 +124,48 @@ def _send_smtp(to: str, subject: str, html: str) -> DeliveryResult:
         return DeliveryResult(False, "smtp", error=str(exc))
 
 
+def _sender_identity() -> dict:
+    """Split ``Name <email>`` into Brevo's sender object."""
+    raw = (settings.email_from or "").strip()
+    match = re.match(r"^(.*?)<([^>]+)>\s*$", raw)
+    if match:
+        name = match.group(1).strip().strip('"') or "VendorAboard"
+        return {"name": name, "email": match.group(2).strip()}
+    return {"name": "VendorAboard", "email": raw}
+
+
+def _send_brevo(to: str, subject: str, html: str) -> DeliveryResult:
+    if not settings.brevo_api_key:
+        return DeliveryResult(False, "brevo", error="BREVO_API_KEY is not configured")
+    try:
+        response = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": settings.brevo_api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": _sender_identity(),
+                "to": [{"email": to}],
+                "subject": subject,
+                "htmlContent": html,
+            },
+            timeout=25.0,
+        )
+        if response.status_code >= 400:
+            return DeliveryResult(False, "brevo", error=f"{response.status_code}: {response.text[:400]}")
+        return DeliveryResult(True, "brevo", response.json().get("messageId"))
+    except Exception as exc:
+        return DeliveryResult(False, "brevo", error=str(exc))
+
+
 def deliver(to: str, subject: str, html: str) -> DeliveryResult:
     provider = settings.email_provider
     if provider == "resend":
         return _send_resend(to, subject, html)
+    if provider == "brevo":
+        return _send_brevo(to, subject, html)
     if provider == "smtp":
         return _send_smtp(to, subject, html)
     return _send_dev(to, subject, html)

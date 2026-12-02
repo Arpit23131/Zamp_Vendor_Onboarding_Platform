@@ -26,6 +26,38 @@ const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/
 const GSTIN_RE = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/
 const IFSC_RE = /^[A-Z]{4}0[A-Z0-9]{6}$/
 
+const GST_STATE_CODES = new Set([
+  '01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15',
+  '16', '17', '18', '19', '20', '21', '22', '23', '24', '25', '26', '27', '28', '29', '30',
+  '31', '32', '33', '34', '35', '36', '37', '38', '97', '99',
+])
+
+/** Explains precisely what is wrong with a GSTIN instead of "must be valid". */
+function gstinProblem(rawValue, rawPan) {
+  const value = (rawValue || '').toUpperCase().trim()
+  const pan = (rawPan || '').toUpperCase().trim()
+  if (!value) return 'GSTIN is required for GST-registered vendors'
+  if (value.length !== 15) {
+    return `GSTIN must be exactly 15 characters — this one has ${value.length}`
+  }
+  if (!GST_STATE_CODES.has(value.slice(0, 2))) {
+    return `${value.slice(0, 2)} is not a valid GST state code (e.g. 07 for Delhi, 27 for Maharashtra)`
+  }
+  if (!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(value.slice(2, 12))) {
+    return 'Characters 3–12 must be a valid PAN: 5 letters, 4 digits, 1 letter'
+  }
+  if (PAN_RE.test(pan) && value.slice(2, 12) !== pan) {
+    return `Positions 3–12 must be your PAN ${pan} — this GSTIN has ${value.slice(2, 12)}`
+  }
+  if (value[13] !== 'Z') {
+    return `Character 14 must be the letter Z — this GSTIN has ${value[13]}`
+  }
+  if (!GSTIN_RE.test(value)) {
+    return 'GSTIN must look like 07ABCDE1234F1Z5 (2 digits, PAN, entity code, Z, check digit)'
+  }
+  return null
+}
+
 const schema = z.object({
   company_name: z.string().min(2, 'Company name is required'),
   trade_name: z.string().optional(),
@@ -56,8 +88,11 @@ const schema = z.object({
   if (values.gst_registered) {
     if (!values.gstin) {
       ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'GSTIN is required for GST-registered vendors' })
-    } else if (!GSTIN_RE.test(values.gstin.toUpperCase())) {
-      ctx.addIssue({ code: 'custom', path: ['gstin'], message: 'GSTIN must be a valid 15-character GSTIN' })
+    } else {
+      const problem = gstinProblem(values.gstin, values.pan_number)
+      if (problem) {
+        ctx.addIssue({ code: 'custom', path: ['gstin'], message: problem })
+      }
     }
   } else if (!values.gst_declaration?.trim()) {
     ctx.addIssue({
@@ -118,6 +153,10 @@ export default function Register() {
   })
 
   const gstRegistered = watch('gst_registered')
+  const panValue = (watch('pan_number') || '').toUpperCase()
+  const gstinHint = PAN_RE.test(panValue)
+    ? `e.g. 07${panValue}1Z5 — positions 3–12 must be your PAN`
+    : '15 characters: 2 digits + PAN + entity code + Z + check digit'
 
   const requiredTypes = useMemo(() => {
     const list = ['PAN', 'BANK_PROOF']
@@ -352,7 +391,7 @@ export default function Register() {
                   maxLength={10}
                 />
               </Field>
-              <Field label="GSTIN" error={errors.gstin?.message} required={gstRegistered} hint="15 characters, e.g. 07ABCDE1234F1Z5">
+              <Field label="GSTIN" error={errors.gstin?.message} required={gstRegistered} hint={gstinHint}>
                 <input
                   className={`input uppercase ${errors.gstin ? 'input-error' : ''}`}
                   {...register('gstin', {

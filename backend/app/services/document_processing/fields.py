@@ -1,4 +1,4 @@
-"""Document classification and structured field extraction."""
+﻿"""Document classification and structured field extraction."""
 from __future__ import annotations
 
 import re
@@ -12,6 +12,28 @@ IFSC_RE = re.compile(r"\b([A-Z]{4}0[A-Z0-9]{6})\b")
 ACCOUNT_RE = re.compile(r"\b([0-9]{9,18})\b")
 EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})\b")
 PHONE_RE = re.compile(r"\b(\+?[0-9][0-9\s\-()]{8,17})\b")
+DATE_RE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b")
+
+_KNOWN_BANKS = (
+    "State Bank of India",
+    "HDFC Bank",
+    "ICICI Bank",
+    "Axis Bank",
+    "Kotak Mahindra Bank",
+    "Punjab National Bank",
+    "Bank of Baroda",
+    "Canara Bank",
+    "Union Bank of India",
+    "Bank of India",
+    "Central Bank of India",
+    "Indian Bank",
+    "IDBI Bank",
+    "Yes Bank",
+    "IndusInd Bank",
+    "Federal Bank",
+    "IDFC First Bank",
+    "South Indian Bank",
+)
 
 SENSITIVE_FIELDS = {
     "pan_number",
@@ -102,10 +124,24 @@ def _label_value(lines: list[str], labels: list[str]) -> tuple[str | None, int]:
 
 def _clean_value(value: str) -> str | None:
     value = value.strip().strip(" :|,;-.")
+    # Drop list numbering that precedes a label ("4, Address of ...").
+    value = re.sub(r"^\d{1,2}[.,)]\s*", "", value)
     value = re.sub(r"\s{2,}", " ", value)
     if not value or len(value) < 2:
         return None
     if value.lower() in {"name", "na", "n/a", "nil"}:
+        return None
+    # Labels such as "Legal Name of Registered Person" leave connector residue:
+    # "of Registered Person ACME PVT LTD" -> "ACME PVT LTD".
+    value = re.sub(r"^(?:of|the|is)\s+", "", value, flags=re.I)
+    value = re.sub(
+        r"^(?:registered person|registered business|principal place of business|"
+        r"place of business|registered office)\b[\s:,\-]*",
+        "",
+        value,
+        flags=re.I,
+    ).strip()
+    if not value or len(value) < 2:
         return None
     # Trim trailing boilerplate labels on the same line.
     value = re.split(r"\s{2,}(?:father|date of birth|dob|pan|gstin|address)\b", value, flags=re.I)[0]
@@ -126,7 +162,15 @@ def classify_document(text: str, declared_type: str | None) -> str:
     keywords = {
         C.DOC_PAN: ["income tax", "permanent account number", "pan card", "pan number"],
         C.DOC_GST: ["goods and services tax", "gstin", "registration certificate", "gst certificate"],
-        C.DOC_BANK_PROOF: ["account number", "ifsc", "cancelled cheque", "bank statement", "account holder"],
+        C.DOC_BANK_PROOF: [
+            "account number",
+            "ifsc",
+            "cancelled cheque",
+            "cheque",
+            "account payee",
+            "bank statement",
+            "account holder",
+        ],
         C.DOC_REG_FORM: ["vendor registration", "registration form", "vendor application"],
     }
     for doc_type, words in keywords.items():
@@ -146,34 +190,75 @@ def classify_document(text: str, declared_type: str | None) -> str:
     return best_type
 
 
+_PAN_NAME_LABELS = ("father", "date of birth", "dob", "signature", "income tax",
+                    "permanent account", "govt", "government", "name")
+
+
+def _pan_name_candidate(value: str | None) -> str | None:
+    """Reject bilingual label residue (``aa / Name``) and keep real names."""
+    if not value:
+        return None
+    value = value.strip(" :|,;-.Â·")
+    if not value or "/" in value:
+        return None
+    lowered = value.lower()
+    if any(label in lowered for label in _PAN_NAME_LABELS):
+        return None
+    if PAN_RE.search(value.upper()) or re.search(r"\d{3,}", value):
+        return None
+    if not re.search(r"[A-Za-z]{3,}", value):
+        return None
+    return value
+
+
 def _pan_fields(text: str, method: str, ocr_conf: float) -> dict[str, ExtractedValue]:
     fields: dict[str, ExtractedValue] = {}
     lines = _lines(text)
-    pan_match = PAN_RE.search(normalize_text(text))
+    normalized = normalize_text(text)
+    pan_match = PAN_RE.search(normalized)
+    pan_index = -1
     if pan_match:
         fields["pan_number"] = ExtractedValue(pan_match.group(1), _confidence(0.97, ocr_conf, method), method)
+        for index, line in enumerate(lines):
+            if pan_match.group(1) in line.upper():
+                pan_index = index
+                break
 
-    name, _ = _label_value(lines, ["Name", "नाम"])
-    if name:
-        # Avoid picking up "Father's Name" / "Permanent Account Number".
-        if re.search(r"father|income tax|permanent account", name, re.I):
-            name = None
+    # Name: a clean labelled value, else the first name-like line after the PAN.
+    name = _pan_name_candidate(_label_value(lines, ["Name", "à¤¨à¤¾à¤®"])[0])
     if not name:
-        # Fallback: first alphabetic line after the PAN card header.
+        start = pan_index + 1 if pan_index >= 0 else 0
+        for line in lines[start : start + 6]:
+            name = _pan_name_candidate(line)
+            if name:
+                break
+    if not name:
         for index, line in enumerate(lines):
             if re.search(r"permanent account number", line, re.I) and index + 1 < len(lines):
-                candidate = lines[index + 1]
-                if re.search(r"[A-Za-z]{4,}", candidate) and not PAN_RE.search(candidate):
-                    name = candidate
+                name = _pan_name_candidate(lines[index + 1])
+                if name:
                     break
     if name:
         fields["holder_name"] = ExtractedValue(name, _confidence(0.9, ocr_conf, method), method)
 
-    father, _ = _label_value(lines, ["Father's Name", "Father Name"])
-    if father:
-        fields["father_name"] = ExtractedValue(father, _confidence(0.85, ocr_conf, method), method)
+    # Father's name: the first clean name after the "Father's Name" label.
+    for index, line in enumerate(lines):
+        if "father" not in line.lower():
+            continue
+        for candidate in lines[index : index + 4]:
+            father = _pan_name_candidate(candidate)
+            if father:
+                fields["father_name"] = ExtractedValue(
+                    father, _confidence(0.85, ocr_conf, method), method
+                )
+                break
+        break
 
-    dob, _ = _label_value(lines, ["Date of Birth", "DOB"])
+    # Date of birth: labelled value first, then the first standalone date.
+    dob = _label_value(lines, ["Date of Birth", "DOB"])[0]
+    if not dob or not DATE_RE.search(dob):
+        match = DATE_RE.search(normalized)
+        dob = match.group(0) if match else None
     if dob:
         fields["dob"] = ExtractedValue(dob, _confidence(0.85, ocr_conf, method), method)
     return fields
@@ -238,8 +323,24 @@ def _bank_fields(text: str, method: str, ocr_conf: float) -> dict[str, Extracted
     if ifsc_match:
         fields["ifsc_code"] = ExtractedValue(ifsc_match.group(1), _confidence(0.95, ocr_conf, method), method)
 
-    bank, _ = _label_value(lines, ["Bank Name", "Bank"])
-    if bank and len(bank) > 2:
+    bank, _ = _label_value(lines, ["Bank Name"])
+    if not bank:
+        # Cheques rarely label the bank; match well-known names instead of
+        # letting "State Bank of India" be parsed as a bare "Bank" label.
+        for known in _KNOWN_BANKS:
+            if re.search(rf"\b{re.escape(known)}\b", text, re.I):
+                bank = known
+                break
+    if not bank:
+        for line in lines:
+            cleaned = re.sub(r"[^A-Za-z&.' ]", " ", line).strip()
+            if re.fullmatch(
+                r"(?:[A-Za-z&.']+\s+){0,3}[A-Za-z&.']*[Bb]ank(?:\s+of\s+[A-Za-z ]+)?",
+                cleaned,
+            ) and len(cleaned) <= 60:
+                bank = cleaned
+                break
+    if bank and len(bank) > 2 and not re.search(r"ifsc|account|branch|cheque", bank, re.I):
         fields["bank_name"] = ExtractedValue(bank, _confidence(0.82, ocr_conf, method), method)
     return fields
 

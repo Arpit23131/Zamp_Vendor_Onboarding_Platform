@@ -66,26 +66,43 @@ def _normalize(text: str) -> str:
     return text.strip()
 
 
-def _preprocess_image(image: Image.Image) -> Image.Image:
+# Identifiers we expect on onboarding documents. When OCR recovers one of these
+# we know a pass is worth keeping, which drives the variant scoring below.
+_IDENTIFIER_RE = re.compile(
+    r"\b(?:[A-Z]{5}[0-9]{4}[A-Z]"                        # PAN
+    r"|[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]"  # GSTIN
+    r"|[A-Z]{4}0[A-Z0-9]{6})\b"                          # IFSC
+)
+_DATE_RE = re.compile(r"\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b")
+
+
+def _prepare_image(image: Image.Image, *, scale: float = 1.0, denoise: bool = False) -> Image.Image:
+    """Grayscale + contrast + sharpen, optionally upscaled and denoised."""
     image = image.convert("L")
-    # Upscale small scans - Tesseract needs ~300 DPI equivalent.
-    width, height = image.size
-    if width < 1200:
-        scale = 1200 / max(width, 1)
-        image = image.resize((int(width * scale), int(height * scale)), Image.LANCZOS)
+    if scale != 1.0:
+        width, height = image.size
+        target = (min(int(width * scale), 3400), min(int(height * scale), 3400))
+        if target[0] > width:
+            image = image.resize(target, Image.LANCZOS)
+    else:
+        # Upscale small scans - Tesseract needs ~300 DPI equivalent.
+        width, height = image.size
+        if width < 1200:
+            factor = 1200 / max(width, 1)
+            image = image.resize((int(width * factor), int(height * factor)), Image.LANCZOS)
+    if denoise:
+        image = image.filter(ImageFilter.MedianFilter(3))
     image = ImageOps.autocontrast(image, cutoff=1)
-    image = image.filter(ImageFilter.SHARPEN)
-    return image
+    return image.filter(ImageFilter.SHARPEN)
 
 
-def _ocr_image(image: Image.Image) -> tuple[str, float]:
+def _run_ocr(image: Image.Image, psm: int) -> tuple[str, float]:
     _configure_tesseract()
     import pytesseract
 
-    prepared = _preprocess_image(image)
     try:
         data = pytesseract.image_to_data(
-            prepared, output_type=pytesseract.Output.DICT, config="--psm 6"
+            image, output_type=pytesseract.Output.DICT, config=f"--psm {psm}"
         )
     except Exception as exc:  # tesseract binary missing / crashed
         raise RuntimeError(f"OCR engine unavailable: {exc}") from exc
@@ -109,6 +126,53 @@ def _ocr_image(image: Image.Image) -> tuple[str, float]:
     text = "\n".join(" ".join(words) for _, words in sorted(lines.items()))
     mean_conf = (sum(confidences) / len(confidences) / 100.0) if confidences else 0.0
     return text, mean_conf
+
+
+def _score_ocr(text: str, confidence: float) -> float:
+    """Prefer passes that recover real identifiers over merely confident noise."""
+    upper = text.upper()
+    score = confidence
+    if _IDENTIFIER_RE.search(upper):
+        score += 0.35
+    if _DATE_RE.search(text):
+        score += 0.05
+    words = re.findall(r"[A-Za-z]{2,}", text)
+    score += min(0.08, len(words) / 500)
+    return score
+
+
+def _ocr_image(image: Image.Image, *, thorough: bool = True) -> tuple[str, float]:
+    """OCR an image with several preprocessing/layout passes and keep the best.
+
+    Photographed cards defeat a single pass: a 2x upscale with layout-aware
+    segmentation (``--psm 4``) routinely recovers an identifier that the default
+    block mode (``--psm 6``) garbles. Passes are cheap, so we try a few and score
+    them, stopping early once a clean identifier is found.
+    """
+    base = image.convert("L")
+    width, _ = base.size
+    plans: list[tuple[str, float, bool, int]] = [
+        ("standard-block", 1.0, False, 6),
+        ("standard-layout", 1.0, False, 4),
+    ]
+    if thorough:
+        if width < 2000:
+            plans.append(("double-layout", 2.0, False, 4))
+            plans.append(("double-block", 2.0, False, 6))
+        plans.append(("denoise-layout", 1.0, True, 4))
+
+    best: tuple[float, str, float] | None = None
+    for _name, scale, denoise, psm in plans:
+        prepared = _prepare_image(base, scale=scale, denoise=denoise)
+        text, confidence = _run_ocr(prepared, psm)
+        score = _score_ocr(text, confidence)
+        if best is None or score > best[0]:
+            best = (score, text, confidence)
+        if _IDENTIFIER_RE.search(text.upper()) and confidence >= 0.65:
+            break
+
+    assert best is not None
+    return best[1], best[2]
 
 
 def _extract_pdf_text(data: bytes) -> tuple[str, int]:
@@ -144,7 +208,7 @@ def _ocr_pdf(data: bytes) -> tuple[str, int, float]:
                 break
             pix = page.get_pixmap(dpi=200)
             image = Image.open(io.BytesIO(pix.tobytes("png")))
-            text, conf = _ocr_image(image)
+            text, conf = _ocr_image(image, thorough=False)
             texts.append(text)
             if conf > 0:
                 confidences.append(conf)

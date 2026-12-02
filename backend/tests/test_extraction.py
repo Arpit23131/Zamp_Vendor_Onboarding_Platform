@@ -60,6 +60,55 @@ def test_identifier_regexes():
     assert not IFSC_RE.match("HDFC1001234")
 
 
+def test_pan_fields_survive_bilingual_ocr_residue():
+    """OCR of a real PAN card mangles the Hindi labels but keeps the values."""
+    text = (
+        "INCOME TAX DEPARTMENT\n"
+        "Permanent Account Number Card\n"
+        "ABCDE1234F\n"
+        "aa / Name\n"
+        "ARPIT DABAS\n"
+        "{Wat ct ara / Father's Name\n"
+        "RAJESH DABAS\n"
+        "wet cht artka / Date of Birth pak\n"
+        "11042022\n"
+        "15/09/2004\n"
+    )
+    fields = extract_fields(C.DOC_PAN, text, method="IMAGE_OCR", ocr_confidence=0.7)
+    assert fields["pan_number"].value == "ABCDE1234F"
+    assert fields["holder_name"].value == "ARPIT DABAS"
+    assert fields["father_name"].value == "RAJESH DABAS"
+    assert fields["dob"].value == "15/09/2004"
+
+
+def test_gst_label_residue_is_cleaned():
+    text = (
+        "Registration Certificate\n"
+        "GSTIN 07AAHCD1234F1Z5\n"
+        "Legal Name of Registered Person Dabas Tech Solutions\n"
+        "Trade Name, if any Dabas Tech Solutions\n"
+        "4, Address of Principal Place of Business B-42, Govindpuri, Kalkaji,\n"
+        "New Delhi, South East Delhi,\n"
+    )
+    fields = extract_fields(C.DOC_GST, text, method="IMAGE_OCR", ocr_confidence=0.88)
+    assert fields["gstin"].value == "07AAHCD1234F1Z5"
+    assert fields["legal_name"].value == "Dabas Tech Solutions"
+    assert fields["trade_name"].value == "Dabas Tech Solutions"
+    assert fields["address"].value == "B-42, Govindpuri, Kalkaji"
+
+
+def test_cheque_fields_from_known_bank_text():
+    text = (
+        "VALID FOR THREE MONTHS ONLY\n"
+        "State Bank of India IFSC : SBIN0006932\n"
+        "41234567890\n"
+    )
+    fields = extract_fields(C.DOC_BANK_PROOF, text, method="IMAGE_OCR", ocr_confidence=0.68)
+    assert fields["ifsc_code"].value == "SBIN0006932"
+    assert fields["account_number"].value == "41234567890"
+    assert fields["bank_name"].value == "State Bank of India"
+
+
 def test_unreadable_document_is_detected():
     from app.services.demo_data import build_noise_image
 

@@ -133,7 +133,7 @@ def _clean_value(value: str) -> str | None:
         return None
     # Labels such as "Legal Name of Registered Person" leave connector residue:
     # "of Registered Person ACME PVT LTD" -> "ACME PVT LTD".
-    value = re.sub(r"^(?:of|the|is)\s+", "", value, flags=re.I)
+    value = re.sub(r"^of\s+", "", value, flags=re.I)
     value = re.sub(
         r"^(?:registered person|registered business|principal place of business|"
         r"place of business|registered office)\b[\s:,\-]*",

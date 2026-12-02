@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Copy, ExternalLink, Mail, ShieldCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Copy, ExternalLink, Mail, ShieldCheck } from 'lucide-react'
 import { StatusBadge } from '../components/ui'
 import { useToast } from '../context/ToastContext'
 
@@ -22,6 +22,8 @@ export default function RegisterSuccess() {
 
   const trackingPath = `/track/${data.application_id}?token=${encodeURIComponent(data.tracking_token)}`
   const absoluteUrl = `${window.location.origin}${trackingPath}`
+  const delivery = data.email_delivery ?? []
+  const failed = delivery.filter((item) => item.status === 'FAILED')
 
   const copy = async () => {
     try {
@@ -72,11 +74,29 @@ export default function RegisterSuccess() {
             </div>
           </div>
 
-          <div className="flex items-start gap-2 rounded-lg border border-navy-100 bg-navy-50 px-4 py-3 text-sm text-navy-900">
+          {failed.length > 0 && (
+            <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <div>
+                <p className="font-medium">
+                  The confirmation email could not be delivered to {data.email}.
+                </p>
+                {failed[0].error && (
+                  <p className="mt-1 break-words text-xs text-amber-800">{failed[0].error}</p>
+                )}
+                <p className="mt-1 text-xs">
+                  Your tracking link above is still valid — it gives exactly the access the email
+                  would have provided.
+                </p>
+              </div>
+            </div>
+          )}
+
+          <div className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
             <Mail className="mt-0.5 h-4 w-4 shrink-0" />
             <p>
-              A confirmation email was sent to <strong>{data.email}</strong> with this link. Email
-              delivery is recorded in the platform's notification history.
+              The confirmation email is addressed to <strong>{data.email}</strong> and its delivery
+              status is recorded in the platform's notification history.
             </p>
           </div>
 

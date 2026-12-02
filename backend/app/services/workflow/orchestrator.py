@@ -176,8 +176,9 @@ class WorkflowOrchestrator:
             self.db.commit()
 
             # 6. Notifications -----------------------------------------
+            notifications: list[dict] = []
             if notify:
-                self._notify(submission, vendor, decision, trigger, previous_status)
+                notifications = self._notify(submission, vendor, decision, trigger, previous_status)
 
             return {
                 "status": decision.status,
@@ -187,6 +188,7 @@ class WorkflowOrchestrator:
                 "missing_documents": decision.missing_documents,
                 "missing_fields": decision.missing_fields,
                 "duplicate_matches": duplicate_matches,
+                "notifications": notifications,
             }
 
         except Exception as exc:  # noqa: BLE001 - workflow failures must be visible
@@ -213,28 +215,45 @@ class WorkflowOrchestrator:
         decision,
         trigger: str,
         previous_status: str,
-    ) -> None:
+    ) -> list[dict]:
+        results: list[dict] = []
         try:
             if trigger == "SUBMISSION":
-                EmailService.notify(
+                record = EmailService.notify(
                     self.db,
                     submission,
                     vendor,
                     C.NOTIF_SUBMITTED,
                     event_key=f"{C.NOTIF_SUBMITTED}:v{submission.submission_version}",
                 )
+                if record:
+                    results.append(
+                        {
+                            "type": record.notification_type,
+                            "status": record.delivery_status,
+                            "error": record.error_message,
+                        }
+                    )
             elif trigger == "RESUBMISSION":
-                EmailService.notify(
+                record = EmailService.notify(
                     self.db,
                     submission,
                     vendor,
                     C.NOTIF_INFO_RECEIVED,
                     event_key=f"{C.NOTIF_INFO_RECEIVED}:v{submission.submission_version}",
                 )
+                if record:
+                    results.append(
+                        {
+                            "type": record.notification_type,
+                            "status": record.delivery_status,
+                            "error": record.error_message,
+                        }
+                    )
 
             notification_type = STATUS_NOTIFICATION.get(decision.status)
             if notification_type:
-                EmailService.notify(
+                record = EmailService.notify(
                     self.db,
                     submission,
                     vendor,
@@ -244,6 +263,14 @@ class WorkflowOrchestrator:
                     ),
                     reason=decision.summary(),
                 )
+                if record:
+                    results.append(
+                        {
+                            "type": record.notification_type,
+                            "status": record.delivery_status,
+                            "error": record.error_message,
+                        }
+                    )
 
             AuditService.log(
                 self.db,
@@ -260,6 +287,7 @@ class WorkflowOrchestrator:
         except Exception as exc:  # noqa: BLE001 - email must never break the workflow
             logger.warning("notification dispatch failed: %s", exc)
             self.db.rollback()
+        return results
 
 
 def run_workflow(db: Session, submission: Submission, **kwargs) -> dict:

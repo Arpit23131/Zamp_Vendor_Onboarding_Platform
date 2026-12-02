@@ -220,6 +220,7 @@ export default function Register() {
           status: result.status,
           company_name: values.company_name,
           email: values.email,
+          email_delivery: result.decision?.notifications ?? [],
         }),
       )
       navigate('/register/success')
